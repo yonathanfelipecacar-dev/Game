@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<title>Laberinto Cósmico</title>
+<style>
+  body {
+    margin: 0; background: #222; color: white; font-family: monospace;
+    display: flex; flex-direction: column; align-items: center; user-select:none;
+  }
+  #game {
+    margin-top: 10px;
+    position: relative;
+    background: #111;
+    width: 600px;
+    height: 600px;
+    display: grid;
+    grid-template-columns: repeat(20, 30px);
+    grid-template-rows: repeat(20, 30px);
+    gap: 1px;
+    border: 3px solid #555;
+  }
+  .cell {
+    width: 30px; height: 30px;
+    box-sizing: border-box;
+  }
+  .wall {
+    background: #333;
+  }
+  .floor {
+    background: #111;
+  }
+  .player {
+    background: #0f0;
+    border-radius: 50%;
+  }
+  .exit {
+    background: gold;
+  }
+  .object {
+    background: #f39c12;
+    border-radius: 30%;
+    box-shadow: 0 0 8px #f39c12;
+  }
+  .powerup {
+    background: #9b59b6;
+    border-radius: 30%;
+    box-shadow: 0 0 8px #9b59b6;
+  }
+  #info {
+    margin-top: 10px;
+    width: 600px;
+    background: #222;
+    padding: 10px;
+    border: 2px solid #555;
+    display: flex; justify-content: space-between;
+  }
+  #message {
+    margin-top: 10px;
+    width: 600px;
+    height: 30px;
+    font-weight: bold;
+    text-align: center;
+    color: #f39c12;
+  }
+</style>
+</head>
+<body>
+
+<h1>Laberinto Cósmico</h1>
+<div id="game"></div>
+<div id="info">
+  <div>Objetos recogidos: <span id="itemsCount">0</span></div>
+  <div>Tiempo: <span id="timeCount">0</span> seg</div>
+  <div>Puntuación: <span id="score">0</span></div>
+</div>
+<div id="message"></div>
+
+<script>
+const ROWS = 20;
+const COLS = 20;
+
+const gameEl = document.getElementById("game");
+const itemsCountEl = document.getElementById("itemsCount");
+const timeCountEl = document.getElementById("timeCount");
+const scoreEl = document.getElementById("score");
+const messageEl = document.getElementById("message");
+
+let grid = [];
+let player = {row: 1, col: 1, powerups: {jump:false, confetti:false, magnet:false}};
+let exit = {row: ROWS - 2, col: COLS - 2};
+let objects = [];
+let powerups = [];
+let itemsCollected = 0;
+let startTime = Date.now();
+let gameOver = false;
+
+function generateMaze() {
+  // Simple maze generation: start with grid full of walls,
+  // carve paths randomly using recursive backtracking simplified
+  grid = Array(ROWS).fill().map(() => Array(COLS).fill("wall"));
+
+  function carve(r,c){
+    if(r<1 || c<1 || r>=ROWS-1 || c>=COLS-1) return;
+    if(grid[r][c] === "floor") return;
+
+    grid[r][c] = "floor";
+
+    const dirs = [[-2,0],[2,0],[0,-2],[0,2]].sort(() => Math.random() - 0.5);
+    for(const [dr,dc] of dirs){
+      let nr = r+dr, nc = c+dc;
+      if(nr>0 && nr<ROWS-1 && nc>0 && nc<COLS-1 && grid[nr][nc]==="wall"){
+        grid[r+dr/2][c+dc/2] = "floor"; // carve in-between
+        carve(nr,nc);
+      }
+    }
+  }
+  carve(1,1);
+  grid[player.row][player.col] = "floor";
+  grid[exit.row][exit.col] = "floor";
+}
+
+function placeObjects() {
+  objects = [];
+  powerups = [];
+
+  // Place some random objects and powerups
+  let placed = 0;
+  while(placed < 10){
+    let r = Math.floor(Math.random()*(ROWS-2))+1;
+    let c = Math.floor(Math.random()*(COLS-2))+1;
+    if(grid[r][c] === "floor" && !(r===player.row && c===player.col) && !(r===exit.row && c===exit.col)){
+      if(Math.random() < 0.6){
+        objects.push({row:r, col:c, type:"object", name: randomObject()});
+      } else {
+        powerups.push({row:r, col:c, type:"powerup", name: randomPowerup()});
+      }
+      placed++;
+    }
+  }
+}
+
+function randomObject(){
+  const objs = ["Zapatos saltarines", "Pistola de confeti", "Sombrero magnético"];
+  return objs[Math.floor(Math.random()*objs.length)];
+}
+
+function randomPowerup(){
+  // Powerups linked to objects for demo
+  const powers = ["jump", "confetti", "magnet"];
+  return powers[Math.floor(Math.random()*powers.length)];
+}
+
+function drawGrid() {
+  gameEl.innerHTML = "";
+  for(let r=0; r<ROWS; r++){
+    for(let c=0; c<COLS; c++){
+      const cell = document.createElement("div");
+      cell.classList.add("cell");
+      if(grid[r][c]==="wall") cell.classList.add("wall");
+      else cell.classList.add("floor");
+
+      // Player
+      if(r===player.row && c===player.col) cell.classList.add("player");
+
+      // Exit
+      if(r===exit.row && c===exit.col) cell.classList.add("exit");
+
+      // Objects
+      for(const obj of objects){
+        if(obj.row===r && obj.col===c){
+          cell.classList.add("object");
+          cell.title = obj.name;
+        }
+      }
+      // Powerups
+      for(const p of powerups){
+        if(p.row===r && p.col===c){
+          cell.classList.add("powerup");
+          cell.title = p.name;
+        }
+      }
+
+      gameEl.appendChild(cell);
+    }
+  }
+}
+
+function canMove(r,c){
+  return r>=0 && c>=0 && r<ROWS && c<COLS && grid[r][c]==="floor";
+}
+
+function movePlayer(dr, dc){
+  if(gameOver) return;
+  let nr = player.row + dr;
+  let nc = player.col + dc;
+  if(canMove(nr,nc)){
+    player.row = nr;
+    player.col = nc;
+    checkCell();
+  }
+}
+
+function checkCell(){
+  // Check objects
+  for(let i=0; i<objects.length; i++){
+    if(objects[i].row===player.row && objects[i].col===player.col){
+      let obj = objects.splice(i,1)[0];
+      itemsCollected++;
+      messageEl.textContent = `Recogiste: ${obj.name}!`;
+      applyPowerup(obj.name);
+      updateScore();
+      break;
+    }
+  }
+  // Check powerups
+  for(let i=0; i<powerups.length; i++){
+    if(powerups[i].row===player.row && powerups[i].col===player.col){
+      let p = powerups.splice(i,1)[0];
+      itemsCollected++;
+      messageEl.textContent = `Power-up: ${p.name}!`;
+      player.powerups[p.name] = true;
+      updateScore();
+      break;
+    }
+  }
+  // Check exit
+  if(player.row===exit.row && player.col===exit.col){
+    gameOver = true;
+    messageEl.textContent = "¡Felicidades! Has salido del laberinto.";
+    clearInterval(timer);
+  }
+}
+
+function applyPowerup(name){
+  if(name==="Zapatos saltarines") player.powerups.jump = true;
+  if(name==="Pistola de confeti") player.powerups.confetti = true;
+  if(name==="Sombrero magnético") player.powerups.magnet = true;
+}
+
+function updateScore(){
+  // Simple score: items * 10 + tiempo restante (menos tiempo mejor)
+  let timeSec = Math.floor((Date.now()-startTime)/1000);
+  let score = itemsCollected * 10 + Math.max(0, 300 - timeSec);
+  scoreEl.textContent = score;
+  itemsCountEl.textContent = itemsCollected;
+  timeCountEl.textContent = timeSec;
+}
+
+function tick(){
+  if(gameOver) return;
+  updateScore();
+  // Magnet powerup: auto collect nearby objects
+  if(player.powerups.magnet){
+    for(let i=objects.length-1; i>=0; i--){
+      const obj = objects[i];
+      let dist = Math.abs(obj.row - player.row) + Math.abs(obj.col - player.col);
+      if(dist <= 2){
+        objects.splice(i,1);
+        itemsCollected++;
+        messageEl.textContent = `El sombrero magnético atrajo: ${obj.name}!`;
+      }
+    }
+  }
+  drawGrid();
+}
+
+document.addEventListener("keydown", e=>{
+  if(gameOver) return;
+  if(e.key==="w") movePlayer(-1,0);
+  if(e.key==="s") movePlayer(1,0);
+  if(e.key==="a") movePlayer(0,-1);
+  if(e.key==="d") movePlayer(0,1);
+});
+
+function startGame(){
+  generateMaze();
+  placeObjects();
+  startTime = Date.now();
+  gameOver = false;
+  itemsCollected = 0;
+  player = {row:1, col:1, powerups: {jump:false, confetti:false, magnet:false}};
+  messageEl.textContent = "Encuentra la salida del laberinto y recoge objetos locos!";
+  tick();
+  timer = setInterval(tick, 500);
+}
+
+startGame();
+</script>
+
+</body>
+</html>
